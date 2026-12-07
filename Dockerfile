@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 # whataracket worker image. Build from the repository root:
 #   docker build -t whataracket-worker .
-# Portainer builds it for you from deploy/stack/*.yml (docs/DEPLOY.md).
+# GitHub Actions builds and publishes it to ghcr.io (.github/workflows/docker.yml);
+# the stacks in deploy/stack/ pull that image (docs/DEPLOY.md).
 
 ARG NODE_VERSION=22
 

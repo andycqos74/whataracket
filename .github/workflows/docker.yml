@@ -1,0 +1,93 @@
+name: Docker image
+
+# Builds the worker image on GitHub and publishes it to GitHub Container
+# Registry, so the home server pulls a ready image instead of building it.
+#
+#   ghcr.io/<owner>/whataracket-worker:latest            default branch
+#   ghcr.io/<owner>/whataracket-worker:sha-<short>       every published build
+#   ghcr.io/<owner>/whataracket-worker:1.2.3 / 1.2       tags v1.2.3
+#   ...-chromium                                         same, with Chromium (phase 2)
+#
+# Pull requests and other branches build the image to prove it still builds,
+# but publish nothing.
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io with GITHUB_TOKEN
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - flavour: default
+            chromium: "false"
+            suffix: ""
+          - flavour: chromium
+            chromium: "true"
+            suffix: "-chromium"
+    env:
+      # Publish only from the default branch, version tags or a manual run.
+      PUBLISH: ${{ github.event_name != 'pull_request' && (github.ref_name == github.event.repository.default_branch || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch') }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # ghcr.io names must be lower case.
+      - name: Image name
+        id: name
+        run: echo "image=${REGISTRY}/${GITHUB_REPOSITORY_OWNER,,}/whataracket-worker" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to ghcr.io
+        if: env.PUBLISH == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Tags and labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.name.outputs.image }}
+          flavor: |
+            latest=false
+            suffix=${{ matrix.suffix }},onlatest=true
+          tags: |
+            type=raw,value=latest,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=short
+
+      - name: Build (and push when publishing)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          build-args: |
+            INSTALL_CHROMIUM=${{ matrix.chromium }}
+          push: ${{ env.PUBLISH == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha,scope=${{ matrix.flavour }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.flavour }}

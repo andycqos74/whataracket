@@ -11,6 +11,27 @@ Two stack files, both in `deploy/stack/`:
 | `docker-compose.yml` | You want Temporal in the same stack (SQLite-backed dev server + Web UI). |
 | `worker-only.yml` | Temporal already runs somewhere; set `TEMPORAL_ADDRESS`. |
 
+## The image
+
+The server does not build anything. `.github/workflows/docker.yml` builds the
+worker image on GitHub and publishes it to GitHub Container Registry:
+
+| Tag | Built from |
+|---|---|
+| `ghcr.io/andycqos74/whataracket-worker:latest` | the default branch, on every push |
+| `…:1.2.3`, `…:1.2` | a `v1.2.3` git tag |
+| `…:sha-<commit>` | every published build, to pin or roll back |
+| any of the above + `-chromium` | the same, with Chromium for phase 2 checkout |
+
+Pull requests and other branches only build the image, to prove it still
+builds. Use the Actions tab's "Run workflow" to publish from another branch.
+
+The package is public if the repository is. If Portainer gets "unauthorized"
+or "denied" pulling it, open the package on GitHub (profile → Packages →
+whataracket-worker → Package settings) and set its visibility to public, or
+add ghcr.io as a registry in Portainer with a personal access token that has
+`read:packages`.
+
 ## Portainer
 
 1. **Stacks → Add stack → Repository.**
@@ -28,19 +49,24 @@ Two stack files, both in `deploy/stack/`:
    | `TEMPORAL_TASK_QUEUE` | `whataracket` | |
    | `TEMPORAL_UI_PORT` / `TEMPORAL_GRPC_PORT` | `8233` / `7233` | full stack: host ports |
    | `CLUBSPARK_ROLE` | – | Role whose booking horizon applies (e.g. `Guest`). Unset = shortest. |
-   | `INSTALL_CHROMIUM` | `false` | `true` adds Chromium for phase 2 checkout. |
+   | `WHATARACKET_TAG` | `latest` | Image tag to run, e.g. `latest-chromium` (adds Chromium for phase 2), `1.2.3` or `sha-abc1234`. |
 
-4. **Deploy the stack.** Portainer builds the worker image from the repo's
-   `Dockerfile`. Turn on "Re-pull image and redeploy" / GitOps updates if you
-   want pushes to redeploy.
+4. **Deploy the stack.** Portainer pulls the worker image from ghcr.io. A push
+   to the default branch publishes a new `latest` a few minutes later; "Pull
+   and redeploy" (or a webhook / GitOps update with "Re-pull image" on) picks
+   it up.
 
 Temporal Web UI: `http://<server>:8233`.
 
 ## Plain Docker Compose
 
 ```bash
-docker compose -f deploy/stack/docker-compose.yml up -d --build
+docker compose -f deploy/stack/docker-compose.yml pull
+docker compose -f deploy/stack/docker-compose.yml up -d
 ```
+
+To run a local build instead, `docker build -t ghcr.io/andycqos74/whataracket-worker:dev .`
+and start the stack with `WHATARACKET_TAG=dev`.
 
 ## Managing requests
 
@@ -65,7 +91,9 @@ Phase 1 is **notify-only**: `"action": "notify"`. It never logs in or pays.
 
 ## Updating
 
-Redeploy the stack (Portainer: "Pull and redeploy"). Running requests carry on,
+Wait for the "Docker image" workflow to finish on GitHub, then redeploy the
+stack (Portainer: "Pull and redeploy"). To roll back, set `WHATARACKET_TAG` to
+an earlier `sha-<commit>` and redeploy. Running requests carry on,
 because their state lives in Temporal. A change to workflow logic can break
 replay of requests already running; if one gets stuck after an update, cancel
 it and start it again. The only state lost is which slots were already notified.
