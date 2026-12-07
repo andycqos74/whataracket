@@ -10,12 +10,10 @@ name: whataracket
 
 services:
   worker:
-    build:
-      context: ../..
-      dockerfile: Dockerfile
-      args:
-        INSTALL_CHROMIUM: "${INSTALL_CHROMIUM:-false}"
-    image: whataracket-worker:local
+    # Built and published by .github/workflows/docker.yml. WHATARACKET_TAG picks
+    # the build: latest (default branch), latest-chromium (adds Chromium for
+    # phase 2), a release such as 1.2.3, or sha-<commit>.
+    image: "ghcr.io/andycqos74/whataracket-worker:${WHATARACKET_TAG:-latest}"
     environment:
       TEMPORAL_ADDRESS: "${TEMPORAL_ADDRESS:?set TEMPORAL_ADDRESS to your Temporal frontend, host:7233}"
       TEMPORAL_NAMESPACE: "${TEMPORAL_NAMESPACE:-default}"
